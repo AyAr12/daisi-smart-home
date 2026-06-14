@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "author": "Smart Home",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 0, "left": -4.76, "attrs": {} },
+    {
+      "type": "wokwi-led",
+      "id": "led1",
+      "top": -147.6,
+      "left": 13.4,
+      "attrs": { "color": "yellow", "label": "Lampe", "flip": "1" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r1",
+      "top": -63.25,
+      "left": -48,
+      "attrs": { "value": "220" }
+    },
+    {
+      "type": "wokwi-servo",
+      "id": "servo1",
+      "top": -2,
+      "left": -297.6,
+      "rotate": 180,
+      "attrs": { "hornColor": "blue" }
+    },
+    { "type": "wokwi-dht22", "id": "dht1", "top": 163.5, "left": 225, "attrs": {} }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+    [ "esp:D13", "r1:1", "green", [ "v0" ] ],
+    [ "r1:2", "led1:A", "green", [ "h18", "v-48" ] ],
+    [ "led1:C", "esp:GND.2", "black", [ "v48", "h57.6" ] ],
+    [ "esp:D14", "servo1:PWM", "orange", [ "v0" ] ],
+    [ "esp:VIN", "servo1:V+", "red", [ "v0" ] ],
+    [ "esp:GND.1", "servo1:GND", "black", [ "h-19.05", "v-86.4", "h-57.6", "v0.8" ] ],
+    [ "esp:D15", "dht1:SDA", "purple", [ "v0" ] ],
+    [ "esp:3V3", "dht1:VCC", "red", [ "h-23.81", "v278.4", "h263.96" ] ],
+    [ "esp:GND.3", "dht1:GND", "black", [ "h43.24", "v201.6", "h129.56" ] ],
+    [ "r1:1", "esp:13", "green", [ "v19.2", "v201.6" ] ],
+    [ "servo1:PWM", "esp:14", "orange", [ "h0" ] ],
+    [ "servo1:V+", "esp:5V", "red", [ "h0" ] ],
+    [ "dht1:SDA", "esp:15", "purple", [ "v19.2", "h-153.5" ] ]
+  ],
+  "dependencies": {}
+}

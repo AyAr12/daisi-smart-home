@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+
+# PlatformIO
+.pio/
+.pioenvs/
+
+# VS Code
+.vscode/
+
+# ngrok
+ngrok.exe
+ngrok.yml
+
+# OS
+.DS_Store
+Thumbs.db

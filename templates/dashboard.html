@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>smart-home dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  body { font-family: monospace; margin: 20px; max-width: 1100px; }
+  h1 { font-size: 20px; border-bottom: 2px solid black; padding-bottom: 4px; }
+  h2 { font-size: 14px; margin-top: 20px; margin-bottom: 6px; }
+  fieldset { border: 1px solid black; margin-bottom: 12px; padding: 10px; }
+  legend { font-weight: bold; padding: 0 4px; }
+  table { border-collapse: collapse; }
+  td { padding: 2px 12px 2px 0; }
+  canvas { background: #fff; border: 1px solid #ccc; }
+  #log { height: 220px; overflow-y: auto; border: 1px solid black; padding: 6px; background: #f8f8f8; }
+  #log p { margin: 2px 0; }
+  .u { color: #006400; }
+  .b { color: #00008b; }
+  input[type=text] { width: 60%; font-family: monospace; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; }
+  .row > fieldset { flex: 1; min-width: 300px; }
+</style>
+</head>
+<body>
+
+<h1>Daisi smart-home dashboard</h1>
+<p>last update: <span id="last-update">none</span></p>
+
+<div class="row">
+
+  <fieldset>
+    <legend>state</legend>
+    <table>
+      <tr><td>temperature</td><td><b id="temp-now">--</b> &deg;C</td></tr>
+      <tr><td>min / avg / max (24h)</td>
+          <td><span id="temp-min">--</span> /
+              <span id="temp-avg">--</span> /
+              <span id="temp-max">--</span></td></tr>
+      <tr><td>lamp</td><td><b id="lamp-state">OFF</b></td></tr>
+      <tr><td>fan</td><td><b id="fan-state">0</b>%</td></tr>
+    </table>
+  </fieldset>
+
+  <fieldset>
+    <legend>controls</legend>
+    <p>
+      lamp:
+      <label><input type="radio" name="lamp" value="ON"> ON</label>
+      <label><input type="radio" name="lamp" value="OFF" checked> OFF</label>
+    </p>
+    <p>
+      fan: <input type="range" id="fan-slider" min="0" max="100" step="5" value="0">
+      <span id="fan-value">0</span>%
+    </p>
+  </fieldset>
+
+</div>
+
+<fieldset>
+  <legend>history (last readings)</legend>
+  <canvas id="chart-history" height="120"></canvas>
+</fieldset>
+
+<fieldset>
+  <legend>prediction (next 24h, SVR)</legend>
+  <canvas id="chart-pred" height="120"></canvas>
+</fieldset>
+
+<fieldset>
+  <legend>chat</legend>
+  <div id="log">
+    <p class="b">[bot]</p>
+    <p>commandes: "allume la lumiere", "j'ai chaud", "quelle temperature ?", ...</p>
+  </div>
+  <p>
+    <input type="text" id="chat-text" placeholder="tape une commande puis Entree">
+    <button id="chat-send">send</button>
+  </p>
+</fieldset>
+
+<script>
+  // ---- charts ----
+  const cfg = {
+    type: 'line',
+    options: {
+      responsive: true,
+      animation: false,
+      plugins: { legend: { display: false } },
+      elements: { point: { radius: 2 }, line: { tension: 0, borderWidth: 1 } },
+      scales: {
+        x: { ticks: { font: { family: 'monospace', size: 10 } } },
+        y: { ticks: { font: { family: 'monospace', size: 10 } } }
+      }
+    }
+  };
+  const hist = new Chart(document.getElementById('chart-history'), {
+    ...cfg, data: { labels: [], datasets: [{ data: [], borderColor: 'black', backgroundColor: 'rgba(0,0,0,0.05)', fill: true }]}
+  });
+  const pred = new Chart(document.getElementById('chart-pred'), {
+    ...cfg, data: { labels: [], datasets: [{ data: [], borderColor: 'blue', backgroundColor: 'rgba(0,0,255,0.05)', fill: true, borderDash: [3,3] }]}
+  });
+
+  // ---- polling ----
+  async function refreshState() {
+    try {
+      const r = await fetch('/api/state').then(r => r.json());
+      document.getElementById('temp-now').textContent = r.temperature ?? '--';
+      if (r.updated_at) {
+        document.getElementById('last-update').textContent = new Date(r.updated_at).toLocaleString('fr-FR');
+      }
+      document.getElementById('lamp-state').textContent = r.lamp;
+      document.getElementById('fan-state').textContent = r.fan;
+      // sync controls (only if not focused, so user input not overridden)
+      if (document.activeElement.name !== 'lamp') {
+        document.querySelector('input[name=lamp][value="' + r.lamp + '"]').checked = true;
+      }
+      const fs = document.getElementById('fan-slider');
+      if (document.activeElement !== fs) { fs.value = r.fan; document.getElementById('fan-value').textContent = r.fan; }
+    } catch (e) {}
+  }
+
+  async function refreshHistory() {
+    try {
+      const data = await fetch('/api/history').then(r => r.json());
+      const recent = data.slice(-60);
+      hist.data.labels = recent.map(p => new Date(p.t).toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'}));
+      hist.data.datasets[0].data = recent.map(p => p.v);
+      hist.update();
+      const vals = data.map(p => p.v);
+      if (vals.length) {
+        document.getElementById('temp-min').textContent = Math.min(...vals).toFixed(1);
+        document.getElementById('temp-max').textContent = Math.max(...vals).toFixed(1);
+        document.getElementById('temp-avg').textContent = (vals.reduce((a,b)=>a+b,0)/vals.length).toFixed(1);
+      }
+    } catch (e) {}
+  }
+
+  async function refreshPrediction() {
+    try {
+      const data = await fetch('/api/prediction').then(r => r.json());
+      pred.data.labels = data.map(p => p.time);
+      pred.data.datasets[0].data = data.map(p => p.temp);
+      pred.update();
+    } catch (e) {}
+  }
+
+  refreshState();      setInterval(refreshState, 3000);
+  refreshHistory();    setInterval(refreshHistory, 10000);
+  refreshPrediction(); setInterval(refreshPrediction, 60000);
+
+  // ---- controls ----
+  document.querySelectorAll('input[name=lamp]').forEach(r => {
+    r.addEventListener('change', e => {
+      fetch('/lamp', { method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ action: e.target.value }) }).then(refreshState);
+    });
+  });
+
+  let fanDb;
+  document.getElementById('fan-slider').addEventListener('input', e => {
+    document.getElementById('fan-value').textContent = e.target.value;
+    clearTimeout(fanDb);
+    fanDb = setTimeout(() => {
+      fetch('/fan', { method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ speed: parseInt(e.target.value) }) }).then(refreshState);
+    }, 200);
+  });
+
+  // ---- chat ----
+  const log = document.getElementById('log');
+  const txt = document.getElementById('chat-text');
+  const btn = document.getElementById('chat-send');
+
+  function add(prefix, cls, msg) {
+    const p1 = document.createElement('p');
+    p1.className = cls;
+    p1.textContent = '[' + prefix + ']';
+    const p2 = document.createElement('p');
+    p2.textContent = msg;
+    log.appendChild(p1);
+    log.appendChild(p2);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  async function send() {
+    const msg = txt.value.trim();
+    if (!msg) return;
+    add('user', 'u', msg);
+    txt.value = '';
+    btn.disabled = true;
+    try {
+      const r = await fetch('/api/chat', { method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ message: msg }) }).then(r => r.json());
+      add('bot', 'b', r.reply);
+      refreshState();
+    } catch (e) {
+      add('error', 'b', 'fetch failed');
+    }
+    btn.disabled = false;
+    txt.focus();
+  }
+
+  btn.addEventListener('click', send);
+  txt.addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
+</script>
+
+</body>
+</html>
